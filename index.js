@@ -6,7 +6,7 @@ const cors = require("cors");
 // ============ CONFIG ============
 const CONFIG = {
   PORT: process.env.PORT || 8080,
-  BASE_URL: "https://komikdewasa.mom",
+  BASE_URL: "http://45.11.57.217",
   AUTHOR: "Fadila Fitra Kusuma Jaya",
 };
 
@@ -34,7 +34,6 @@ const fetchHTML = async (url, proxyIndex = 0) => {
     });
     return cheerio.load(data);
   } catch (err) {
-    // Coba proxy berikutnya jika gagal
     if (proxyIndex < PROXIES.length - 1) {
       console.log(`Proxy ${proxyIndex} gagal, mencoba proxy ${proxyIndex + 1}...`);
       return fetchHTML(url, proxyIndex + 1);
@@ -48,8 +47,8 @@ const sendError = (res, message = "Terjadi kesalahan atau halaman tidak ditemuka
   res.status(500).json({ message, author: CONFIG.AUTHOR });
 };
 
-const cleanLink = (href, prefix) => {
-  return (href || "").replace(`${CONFIG.BASE_URL}/${prefix}/`, "").replace("/", "");
+const cleanLink = (href) => {
+  return (href || "").replace(CONFIG.BASE_URL + "/", "").replace(/\/$/, "");
 };
 
 const getImage = ($el, selector) => {
@@ -58,88 +57,211 @@ const getImage = ($el, selector) => {
 };
 
 // ============ PARSERS ============
-// Parser untuk Latest Update (.utao.styletwo)
-const parseMangaUpdate = ($) => {
-  const list = [];
-  $(".bixbox .listupd .utao.styletwo").each((_, el) => {
-    const item = $(el);
-    list.push({
-      judul: item.find(".uta .luf a.series h4").text().trim(),
-      img: getImage(item, ".uta .imgu a img"),
-      type: item.find(".uta .imgu a span.type").attr("class")?.replace("type ", "") || "Manga",
-      status: item.find(".uta .luf .statusind").text().trim(),
-      chapter: item.find(".uta .luf ul li:first-child a").text().trim(),
-      chapter_update: item.find(".uta .luf ul li:first-child span").text().trim(),
-      link: cleanLink(item.find(".uta .luf a.series").attr("href"), "komik"),
-    });
-  });
-  return list;
-};
-
-// Parser untuk Project Update (.bs.styletere)
-const parseMangaProject = ($) => {
-  const list = [];
-  $(".bixbox .listupd .bs.styletere").each((_, el) => {
-    const item = $(el);
-    const typeClass = item.find(".limit span.type").attr("class") || "";
-    const type = typeClass.replace("type ", "").trim() || "Manga";
-    const href = item.find(".bsx > a").attr("href") || "";
-    // Hapus domain, sisakan slug saja
-    const slug = href.replace(CONFIG.BASE_URL + "/", "").replace(/\/$/, "");
-    
-    list.push({
-      judul: item.find(".bigor .tt").text().trim(),
-      img: getImage(item, ".limit img"),
-      type,
-      status: item.find(".limit span.status").text().trim() || "Ongoing",
-      chapter: item.find(".bigor .adds .epxs").text().trim(),
-      chapter_update: item.find(".bigor .adds .epxdate").text().trim(),
-      link: slug,
-    });
-  });
-  return list;
-};
-
-// Parser untuk Popular Today (.popularslider .bs)
-const parsePopularToday = ($) => {
-  const list = [];
-  $(".popularslider .bs").each((_, el) => {
-    const item = $(el);
-    const typeClass = item.find(".limit span.type").attr("class") || "";
-    const type = typeClass.replace("type ", "").trim() || "Manga";
-    
-    list.push({
-      judul: item.find(".bigor .tt").text().trim(),
-      img: getImage(item, ".limit img"),
-      type,
-      status: item.find(".limit span.status").text().trim() || "Ongoing",
-      chapter: item.find(".bigor .adds .epxs").text().trim(),
-      rating: item.find(".bigor .adds .rt .numscore").text().trim(),
-      link: cleanLink(item.find(".bsx > a").attr("href"), "komik"),
-    });
-  });
-  return list;
-};
-
-// Parser untuk Genre List (.bixbox .listupd .bs)
-const parseGenreList = ($) => {
+// Parser untuk Drama Update (Homepage - dengan episode & timeago)
+const parseDramaUpdate = ($) => {
   const list = [];
   $(".bixbox .listupd .bs").each((_, el) => {
     const item = $(el);
-    const typeClass = item.find(".limit span.type").attr("class") || "";
-    const type = typeClass.replace("type ", "").trim() || "Manga";
+    const bsx = item.find(".bsx");
+    const link = bsx.find("> a");
     
     list.push({
-      judul: item.find(".bigor .tt").text().trim(),
+      judul: item.find(".tt h2").text().trim() || item.find(".tt").first().contents().first().text().trim(),
       img: getImage(item, ".limit img"),
-      type,
-      status: item.find(".limit span.status").text().trim() || "Ongoing",
-      chapter: item.find(".bigor .adds .epxs").text().trim(),
-      rating: item.find(".bigor .adds .rt .numscore").text().trim(),
-      link: cleanLink(item.find(".bsx > a").attr("href"), "komik"),
+      type: item.find(".limit .typez").text().trim() || "Drama",
+      status: item.find(".limit .status").text().trim() || "Ongoing",
+      episode: item.find(".limit .bt .epx").text().trim(),
+      subtitle: item.find(".limit .bt .sb").text().trim(),
+      update: item.find(".ttt .timeago").text().trim(),
+      link: cleanLink(link.attr("href")),
     });
   });
   return list;
+};
+
+// Parser untuk Series List (/series/ - daftar semua drama)
+const parseSeriesList = ($) => {
+  const list = [];
+  $(".listupd .bs").each((_, el) => {
+    const item = $(el);
+    const bsx = item.find(".bsx");
+    const link = bsx.find("> a");
+    
+    list.push({
+      judul: item.find(".tt h2").text().trim() || item.find(".tt").first().contents().first().text().trim(),
+      img: getImage(item, ".limit img"),
+      type: item.find(".limit .typez").text().trim() || "Drama",
+      status: item.find(".limit .bt .epx").text().trim() || "Ongoing",
+      subtitle: item.find(".limit .bt .sb").text().trim(),
+      link: cleanLink(link.attr("href")),
+    });
+  });
+  return list;
+};
+
+// Parser untuk Detail Drama
+const parseDetail = ($) => {
+  // Helper untuk ambil data dari .spe
+  const getInfo = (label) => {
+    const span = $(`.info-content .spe span:contains('${label}')`);
+    return span.text().replace(`${label}:`, "").trim();
+  };
+
+  // Genres
+  const genres = [];
+  $(".genxed a").each((_, el) => genres.push($(el).text().trim()));
+
+  // Cast/Artis
+  const cast = [];
+  $(".spe span:contains('Artis') a").each((_, el) => cast.push($(el).text().trim()));
+
+  // Director
+  const directors = [];
+  $(".spe span:contains('Sutradara') a").each((_, el) => directors.push($(el).text().trim()));
+
+  // Network
+  const networks = [];
+  $(".spe span:contains('Network') a").each((_, el) => networks.push($(el).text().trim()));
+
+  // Tags
+  const tags = [];
+  $(".bottom.tags a").each((_, el) => tags.push($(el).text().trim()));
+
+  // Episodes
+  const episodes = [];
+  $(".eplister ul li").each((_, el) => {
+    const item = $(el);
+    const link = item.find("a");
+    episodes.push({
+      episode: item.find(".epl-num").text().trim(),
+      title: item.find(".epl-title").text().trim(),
+      date: item.find(".epl-date").text().trim(),
+      link: cleanLink(link.attr("href")),
+    });
+  });
+
+  // Recommendations
+  const recommendations = [];
+  $(".bixbox:has(.releases h3:contains('Rekomendasi')) .listupd .bs").each((_, el) => {
+    const item = $(el);
+    const link = item.find(".bsx > a");
+    recommendations.push({
+      judul: item.find(".tt h2").text().trim(),
+      img: getImage(item, ".limit img"),
+      type: item.find(".limit .typez").text().trim(),
+      link: cleanLink(link.attr("href")),
+    });
+  });
+
+  return {
+    title: $(".entry-title").text().trim(),
+    alternative: $(".alter").text().trim(),
+    img: getImage($(".thumb"), "img"),
+    rating: $(".rating strong").text().replace("Rating ", "").trim(),
+    status: getInfo("Status"),
+    network: networks,
+    released: getInfo("Dirilis"),
+    duration: getInfo("Durasi"),
+    country: getInfo("Negara"),
+    type: getInfo("Tipe"),
+    total_episode: getInfo("Episode"),
+    directors,
+    cast,
+    genres,
+    tags,
+    sinopsis: $(".entry-content[itemprop='description'] p").text().trim(),
+    trailer: $(".bixbox.trailer iframe").attr("src") || "",
+    episode_list: episodes,
+    recommendations,
+  };
+};
+
+// Parser untuk Episode/Watch Page
+const parseEpisode = ($) => {
+  // Streaming servers
+  const streaming = [];
+  $("select.mirror option").each((_, el) => {
+    const option = $(el);
+    const value = option.attr("value");
+    const name = option.text().trim();
+    if (value && name !== "Pilih Server Video") {
+      // Decode base64 untuk mendapatkan iframe src
+      let embedUrl = "";
+      let embedHtml = "";
+      try {
+        embedHtml = Buffer.from(value, "base64").toString("utf-8");
+        const srcMatch = embedHtml.match(/src="([^"]+)"/i);
+        if (srcMatch) embedUrl = srcMatch[1];
+      } catch (e) {}
+      streaming.push({ 
+        name, 
+        embed: embedUrl,
+        embed_raw: value,
+        embed_html: embedHtml
+      });
+    }
+  });
+
+  // Download links
+  const downloads = [];
+  $(".dlbox ul li:not(.head)").each((_, el) => {
+    const item = $(el);
+    downloads.push({
+      server: item.find(".q b").text().trim(),
+      quality: item.find(".w").text().trim(),
+      url: item.find(".e a").attr("href") || "",
+    });
+  });
+
+  // Navigation (prev/next episode)
+  const prevEp = $(".naveps .nvs:first-child a").attr("href");
+  const nextEp = $(".naveps .nvs:last-child a").attr("href");
+
+  // Series info
+  const seriesLink = $(".naveps .nvsc a").attr("href");
+
+  // Other episodes
+  const otherEpisodes = [];
+  $(".bixbox:has(.releases h3:contains('Episode Lainnya')) .stylefiv").each((_, el) => {
+    const item = $(el);
+    const link = item.find(".thumb a");
+    otherEpisodes.push({
+      title: item.find(".inf h2 a").text().trim(),
+      img: getImage(item, ".thumb img"),
+      link: cleanLink(link.attr("href")),
+    });
+  });
+
+  // Recommendations
+  const recommendations = [];
+  $(".bixbox:has(.releases h3:contains('Rekomendasi')) .listupd .bs").each((_, el) => {
+    const item = $(el);
+    const link = item.find(".bsx > a");
+    recommendations.push({
+      judul: item.find(".tt h2").text().trim(),
+      img: getImage(item, ".limit img"),
+      type: item.find(".limit .typez").text().trim(),
+      link: cleanLink(link.attr("href")),
+    });
+  });
+
+  return {
+    title: $(".entry-title").text().trim(),
+    series_title: $(".single-info h2[itemprop='partOfSeries']").text().trim(),
+    alternative: $(".single-info .alter").text().trim(),
+    img: getImage($(".single-info .thumb"), "img"),
+    type: $(".epx").first().contents().first().text().trim(),
+    released: $(".updated").text().trim(),
+    rating: $(".single-info .rating strong").text().replace("Rating ", "").trim(),
+    sinopsis: $(".single-info .desc").text().trim(),
+    streaming,
+    downloads,
+    prev_episode: prevEp ? cleanLink(prevEp) : null,
+    next_episode: nextEp ? cleanLink(nextEp) : null,
+    series_link: seriesLink ? cleanLink(seriesLink) : null,
+    other_episodes: otherEpisodes,
+    recommendations,
+  };
 };
 
 // ============ APP SETUP ============
@@ -151,125 +273,43 @@ app.get("/", (_, res) => {
   res.json({ message: "Hallo 👋", author: CONFIG.AUTHOR });
 });
 
-// Manga Update (Latest Update - .utao.styletwo)
-app.get("/manga/v2/manga-update", async (_, res) => {
+// Drama Update (Latest Update)
+app.get("/drama/v2/drama-update", async (_, res) => {
   try {
     const $ = await fetchHTML(CONFIG.BASE_URL);
     res.json({
       author: CONFIG.AUTHOR,
       url: CONFIG.BASE_URL,
-      manga_list: parseMangaUpdate($),
+      drama_list: parseDramaUpdate($),
     });
   } catch (err) {
-    sendError(res, "Gagal mengambil data manga update", err);
+    sendError(res, "Gagal mengambil data drama update", err);
   }
 });
 
-// Manga Project (Project Update - .bs.styletere)
-app.get("/manga/v2/manga-project", async (_, res) => {
-  try {
-    const $ = await fetchHTML(CONFIG.BASE_URL);
-    res.json({
-      author: CONFIG.AUTHOR,
-      url: CONFIG.BASE_URL,
-      manga_list: parseMangaProject($),
-    });
-  } catch (err) {
-    sendError(res, "Gagal mengambil data manga project", err);
-  }
-});
-
-// Popular Today (.popularslider)
-app.get("/manga/v2/popular-today", async (_, res) => {
-  try {
-    const $ = await fetchHTML(CONFIG.BASE_URL);
-    res.json({
-      author: CONFIG.AUTHOR,
-      url: CONFIG.BASE_URL,
-      manga_list: parsePopularToday($),
-    });
-  } catch (err) {
-    sendError(res, "Gagal mengambil data popular today", err);
-  }
-});
-
-// List Genres
-app.get("/manga/v2/genres", async (_, res) => {
-  try {
-    const $ = await fetchHTML(CONFIG.BASE_URL);
-    const genres = [];
-    const seen = new Set(); // untuk filter duplikat
-    
-    $("ul.genre li a").each((_, el) => {
-      const name = $(el).text().trim();
-      const link = $(el).attr("href") || "";
-      const slug = link.replace(`${CONFIG.BASE_URL}/genres/`, "").replace("/", "");
-      
-      // Skip jika kosong atau sudah ada (duplikat)
-      if (name && !seen.has(slug)) {
-        seen.add(slug);
-        genres.push({ name, slug });
-      }
-    });
-
-    res.json({
-      author: CONFIG.AUTHOR,
-      total: genres.length,
-      genres,
-    });
-  } catch (err) {
-    sendError(res, "Gagal mengambil list genres", err);
-  }
-});
-
-// Manga by Genre
-app.get("/manga/v2/genres/:slug", async (req, res) => {
-  const { slug } = req.params;
-  const url = `${CONFIG.BASE_URL}/genres/${slug}/`;
+// Drama Update with Pagination
+app.get("/drama/v2/page/:page", async (req, res) => {
+  const pageNum = parseInt(req.params.page);
+  const url = `${CONFIG.BASE_URL}/page/${pageNum}/`;
 
   try {
     const $ = await fetchHTML(url);
-    const genreName = $(".bixbox .releases h1").text().trim();
-    
     res.json({
       author: CONFIG.AUTHOR,
-      genre: genreName || slug,
-      url,
-      manga_list: parseGenreList($),
-    });
-  } catch (err) {
-    sendError(res, "Gagal mengambil manga by genre", err);
-  }
-});
-
-// Manga by Genre with Pagination
-app.get("/manga/v2/genres/:slug/page/:page", async (req, res) => {
-  const { slug, page } = req.params;
-  const pageNum = parseInt(page);
-  const url = `${CONFIG.BASE_URL}/genres/${slug}/page/${pageNum}/`;
-
-  try {
-    const $ = await fetchHTML(url);
-    const genreName = $(".bixbox .releases h1").text().trim();
-    
-    res.json({
-      author: CONFIG.AUTHOR,
-      genre: genreName || slug,
       url,
       currentPage: pageNum,
       nextPage: pageNum + 1,
-      manga_list: parseGenreList($),
+      drama_list: parseDramaUpdate($),
     });
   } catch (err) {
-    sendError(res, "Gagal mengambil manga by genre", err);
+    sendError(res, "Gagal mengambil data drama", err);
   }
 });
 
-// Search
-app.get("/manga/v2/page/:id/:keyword", async (req, res) => {
-  const { id, keyword } = req.params;
-  const pageId = parseInt(id);
-  const url = `${CONFIG.BASE_URL}/page/${pageId}/?s=${keyword}`;
+// Search Drama
+app.get("/drama/v2/search/:keyword", async (req, res) => {
+  const { keyword } = req.params;
+  const url = `${CONFIG.BASE_URL}/?s=${encodeURIComponent(keyword)}`;
 
   try {
     const $ = await fetchHTML(url);
@@ -277,140 +317,138 @@ app.get("/manga/v2/page/:id/:keyword", async (req, res) => {
       author: CONFIG.AUTHOR,
       keyword,
       url,
-      currentPage: pageId,
-      nextPage: pageId + 1,
-      manga_list: parseGenreList($),
+      drama_list: parseDramaUpdate($),
     });
   } catch (err) {
-    sendError(res, "Gagal mencari manga", err);
+    sendError(res, "Gagal mencari drama", err);
   }
 });
 
-// Daftar Komik
-app.get("/manga/v2/page/:id", async (req, res) => {
-  const pageId = parseInt(req.params.id);
-  const url = `${CONFIG.BASE_URL}/komik/?order=update&page=${pageId}`;
+// Search Drama with Pagination
+app.get("/drama/v2/search/:keyword/page/:page", async (req, res) => {
+  const { keyword, page } = req.params;
+  const pageNum = parseInt(page);
+  const url = `${CONFIG.BASE_URL}/page/${pageNum}/?s=${encodeURIComponent(keyword)}`;
+
+  try {
+    const $ = await fetchHTML(url);
+    res.json({
+      author: CONFIG.AUTHOR,
+      keyword,
+      url,
+      currentPage: pageNum,
+      nextPage: pageNum + 1,
+      drama_list: parseDramaUpdate($),
+    });
+  } catch (err) {
+    sendError(res, "Gagal mencari drama", err);
+  }
+});
+
+// List by Type (Drama, Movie, TV Show)
+app.get("/drama/v2/type/:type", async (req, res) => {
+  const { type } = req.params;
+  const url = `${CONFIG.BASE_URL}/series/?status=&type=${encodeURIComponent(type)}&order=update`;
+
+  try {
+    const $ = await fetchHTML(url);
+    res.json({
+      author: CONFIG.AUTHOR,
+      type,
+      url,
+      drama_list: parseSeriesList($),
+    });
+  } catch (err) {
+    sendError(res, "Gagal mengambil data by type", err);
+  }
+});
+
+// All Series (Semua Drama Korea Terbaru)
+app.get("/drama/v2/series", async (_, res) => {
+  const url = `${CONFIG.BASE_URL}/series/?country%5B%5D=south-korea&status=&type=Drama&order=update`;
 
   try {
     const $ = await fetchHTML(url);
     res.json({
       author: CONFIG.AUTHOR,
       url,
-      currentPage: pageId,
-      nextPage: pageId + 1,
-      manga_list: parseGenreList($),
+      drama_list: parseSeriesList($),
     });
   } catch (err) {
-    sendError(res, "Gagal mengambil daftar komik", err);
+    sendError(res, "Gagal mengambil data series", err);
   }
 });
 
-
-// Detail Komik
-app.get("/manga/v2/detail/:slug", async (req, res) => {
-  const { slug } = req.params;
-  const url = `${CONFIG.BASE_URL}/komik/${slug}`;
+// All Series with Pagination
+app.get("/drama/v2/series/page/:page", async (req, res) => {
+  const pageNum = parseInt(req.params.page);
+  const url = `${CONFIG.BASE_URL}/series/?page=${pageNum}&country%5B%5D=south-korea&status=&type=Drama&order=update`;
 
   try {
     const $ = await fetchHTML(url);
-    
-    // Helper untuk ambil data dari table
-    const getTableData = (label) => {
-      const row = $(`.infotable tr:contains('${label}')`);
-      return row.find("td:last-child").text().trim();
-    };
-
-    // Genres
-    const genres = [];
-    $(".seriestugenre a").each((_, el) => genres.push($(el).text().trim()));
-
-    // Chapters
-    const chapters = [];
-    $("#chapterlist ul li").each((_, el) => {
-      const item = $(el);
-      const href = item.find("a").attr("href") || "";
-      // Hapus domain, sisakan slug saja
-      const chapterSlug = href.replace(CONFIG.BASE_URL + "/", "").replace(/\/$/, "");
-      
-      chapters.push({
-        chapter_name: item.find(".chapternum").text().trim(),
-        chapter_update: item.find(".chapterdate").text().trim(),
-        chapter_link: chapterSlug,
-      });
-    });
-
     res.json({
-      title: $(".entry-title").text().trim(),
-      alternative: getTableData("Alternative"),
-      img: getImage($(".thumb"), "img"),
-      status: getTableData("Status"),
-      type: getTableData("Type"),
-      released: getTableData("Released"),
-      author: getTableData("Author"),
-      rating: $(".rating-prc .num").text().trim(),
-      views: $(".ts-views-count").text().trim(),
-      genres,
-      sinopsis: $(".entry-content-single p").text().trim(),
-      chapter_list: chapters,
+      author: CONFIG.AUTHOR,
+      url,
+      currentPage: pageNum,
+      nextPage: pageNum + 1,
+      drama_list: parseSeriesList($),
     });
   } catch (err) {
-    sendError(res, "Gagal mengambil detail komik", err);
+    sendError(res, "Gagal mengambil data series", err);
   }
 });
 
-// Chapter Images
-app.get("/manga/v2/chapter/:slug", async (req, res) => {
-  const { slug } = req.params;
-  const url = `${CONFIG.BASE_URL}/${slug}`;
+// Filter Series (dengan query params: status, type, order)
+app.get("/drama/v2/series/filter", async (req, res) => {
+  const { status = "", type = "", order = "update", page = 1 } = req.query;
+  const url = `${CONFIG.BASE_URL}/series/?page=${page}&status=${status}&type=${encodeURIComponent(type)}&order=${order}`;
 
   try {
     const $ = await fetchHTML(url);
-    
-    // Extract data dari ts_reader.run({...})
-    let readerData = null;
-    $("script").each((_, el) => {
-      const scriptContent = $(el).html();
-      if (scriptContent && scriptContent.includes("ts_reader.run(")) {
-        const match = scriptContent.match(/ts_reader\.run\((\{.*?\})\);/s);
-        if (match && match[1]) {
-          try {
-            readerData = JSON.parse(match[1]);
-          } catch (e) {
-            console.error("Failed to parse ts_reader data:", e.message);
-          }
-        }
-      }
-    });
-
-    if (!readerData) {
-      return sendError(res, "Data chapter tidak ditemukan");
-    }
-
-    // Extract images dari sources
-    const images = [];
-    if (readerData.sources && readerData.sources.length > 0) {
-      const source = readerData.sources[0];
-      source.images.forEach((imgUrl, idx) => {
-        images.push({
-          chapter_image: imgUrl,
-          chapter_number: idx,
-        });
-      });
-    }
-
-    // Hapus domain dari prevUrl dan nextUrl
-    const prevSlug = readerData.prevUrl ? readerData.prevUrl.replace(CONFIG.BASE_URL + "/", "").replace(/\/$/, "") : "";
-    const nextSlug = readerData.nextUrl ? readerData.nextUrl.replace(CONFIG.BASE_URL + "/", "").replace(/\/$/, "") : "";
-
     res.json({
-      judul: slug.replace(/-/g, " ").replace(/chapter/i, "Chapter"),
-      total_pages: images.length,
-      prevlink: prevSlug,
-      nextlink: nextSlug,
-      chapter: images,
+      author: CONFIG.AUTHOR,
+      url,
+      filter: { status, type, order },
+      currentPage: parseInt(page),
+      nextPage: parseInt(page) + 1,
+      drama_list: parseSeriesList($),
     });
   } catch (err) {
-    sendError(res, "Gagal mengambil chapter", err);
+    sendError(res, "Gagal mengambil data series", err);
+  }
+});
+
+// Detail Drama
+app.get("/drama/v2/detail/:slug", async (req, res) => {
+  const { slug } = req.params;
+  const url = `${CONFIG.BASE_URL}/${slug}/`;
+
+  try {
+    const $ = await fetchHTML(url);
+    res.json({
+      author: CONFIG.AUTHOR,
+      url,
+      ...parseDetail($),
+    });
+  } catch (err) {
+    sendError(res, "Gagal mengambil detail drama", err);
+  }
+});
+
+// Watch Episode
+app.get("/drama/v2/watch/:slug", async (req, res) => {
+  const { slug } = req.params;
+  const url = `${CONFIG.BASE_URL}/${slug}/`;
+
+  try {
+    const $ = await fetchHTML(url);
+    res.json({
+      author: CONFIG.AUTHOR,
+      url,
+      ...parseEpisode($),
+    });
+  } catch (err) {
+    sendError(res, "Gagal mengambil data episode", err);
   }
 });
 
